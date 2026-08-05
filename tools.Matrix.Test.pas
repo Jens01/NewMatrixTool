@@ -8,7 +8,7 @@ uses
   tools.DUnitX,
   System.SysUtils,
   System.Types,
-  System.Math,
+
   Matrix,
   tools.Matrix;
 
@@ -16,6 +16,7 @@ type
   TTestMatrix = class(TTestCase)
   private
     function MakeArr(const Values: array of Double): TMatrixArray;
+    function MakeTArr(const Values: array of Double): TArray<Double>;
   published
     procedure Test_CreateAndBasics;
     procedure Test_CreateEye;
@@ -52,13 +53,36 @@ type
     procedure Test_MakeSquareMatrixfromArray;
     procedure Test_MatrixToString;
     procedure Test_MultiplyWithIMatrix;
+    // -- Tests fuer TArray<Double>-Kompatibilitaetsueberladungen --
+    procedure Test_SolveWithTArrayDouble;
+    procedure Test_MultiplyWithTArrayDouble;
+    procedure Test_ImplicitToTArrayDouble;
+    // -- ergaenzte Tests fuer Methoden/Overloads --
+    procedure Test_SolveMM;
+    procedure Test_SolveWithMatrixRHS;
+    procedure Test_CreateXY_TArrayDouble;
+    procedure Test_CreateSquare_TArrayDouble;
+    procedure Test_CreateVectorVariants;
+    procedure Test_SetRowArrayOverloads;
+    procedure Test_SetCol_TArrayDouble;
+    procedure Test_ScalarMultiplyLeft;
+    procedure Test_MultiplyWithTMatrixArray;
+    procedure Test_ImplicitToTMatrixArray;
+    procedure Test_SubMatrixClamped;
   end;
 
 implementation
 
-// baut ein TMatrixArray aus offenen Array-Literalen, unabhaengig davon
-// wie TMatrixArray (= TDoubleDynArray) intern genau deklariert ist
 function TTestMatrix.MakeArr(const Values: array of Double): TMatrixArray;
+var
+  i: Integer;
+begin
+  SetLength(Result, Length(Values));
+  for i       := 0 to High(Values) do
+    Result[i] := Values[i];
+end;
+
+function TTestMatrix.MakeTArr(const Values: array of Double): TArray<Double>;
 var
   i: Integer;
 begin
@@ -71,7 +95,7 @@ procedure TTestMatrix.Test_CreateAndBasics;
 var
   M: TMatrix;
 begin
-  M := TMatrix.Create(3, 2); // Width=3, Height=2
+  M := TMatrix.Create(3, 2);
   CheckEquals(3, M.Width, 'Create(3,2): Width');
   CheckEquals(2, M.Height, 'Create(3,2): Height');
 
@@ -101,8 +125,7 @@ procedure TTestMatrix.Test_WidthSetter;
 var
   M: TMatrix;
 begin
-  // M[x,y]: x=Spalte(Breite), y=Zeile(Hoehe)
-  M       := TMatrix.Create(3, 4); // Width=3, Height=4
+  M       := TMatrix.Create(3, 4);
   M.Width := 6;
 
   CheckEquals(6, M.Width, 'Width-Setter: neue Breite');
@@ -178,7 +201,7 @@ procedure TTestMatrix.Test_Transpose;
 var
   M, T: TMatrix;
 begin
-  M       := TMatrix.Create(3, 2); // Width=3, Height=2
+  M       := TMatrix.Create(3, 2);
   M[0, 0] := 1;
   M[1, 0] := 2;
   M[2, 0] := 3;
@@ -520,7 +543,7 @@ begin
   CheckEquals(7, M[0, 2], 1E-9, 'SetCol(Double): [0,2]');
   CheckEquals(2, M[1, 0], 1E-9, 'SetCol(Double): Spalte 1 unveraendert');
 
-  M.SetColArray(1, MakeArr([11, 12, 13]));
+  M.SetCol(1, MakeArr([11, 12, 13]));
   CheckEquals(11, M[1, 0], 1E-9, 'SetColArray: [1,0]');
   CheckEquals(12, M[1, 1], 1E-9, 'SetColArray: [1,1]');
   CheckEquals(13, M[1, 2], 1E-9, 'SetColArray: [1,2]');
@@ -627,6 +650,230 @@ begin
   R := A * B; // class operator Multiply(const M1: TMatrix; M2: IMatrix)
   CheckEquals(2, R[1, 0], 1E-9, 'Multiply mit IMatrix: [1,0]');
   CheckEquals(4, R[1, 1], 1E-9, 'Multiply mit IMatrix: [1,1]');
+end;
+
+procedure TTestMatrix.Test_SolveWithTArrayDouble;
+var
+  M: TMatrix;
+  B, X: TArray<Double>;
+  IsSingular: Boolean;
+begin
+  // 2x + y = 5; x + 3y = 10  ->  x=1, y=3
+  M := TMatrix.Create(2, 2);
+  M[0, 0] := 2; M[1, 0] := 1;
+  M[0, 1] := 1; M[1, 1] := 3;
+
+  B := MakeTArr([5, 10]); // echte TArray<Double>-Variable, kein TMatrixArray
+
+  X := M.Solve(B, IsSingular); // function Solve(M: TArray<Double>; ...): TArray<Double>
+  CheckFalse(IsSingular, 'Solve(TArray<Double>): nicht singulaer');
+  CheckEquals(2, Length(X), 'Solve(TArray<Double>): Ergebnislaenge');
+  CheckEquals(1, X[0], 1E-6, 'Solve(TArray<Double>): x');
+  CheckEquals(3, X[1], 1E-6, 'Solve(TArray<Double>): y');
+end;
+
+procedure TTestMatrix.Test_MultiplyWithTArrayDouble;
+var
+  M: TMatrix;
+  V: TArray<Double>;
+  R: TMatrix;
+begin
+  M := TMatrix.CreateEye(2);
+  V := MakeTArr([7, 9]); // echte TArray<Double>-Variable
+
+  R := M * V; // class operator Multiply(const M1: TMatrix; M2: TArray<Double>)
+  CheckEquals(2, R.Height, 'Multiply(TArray<Double>): Ergebnis ist Spaltenvektor (Height)');
+  CheckEquals(1, R.Width, 'Multiply(TArray<Double>): Ergebnis ist Spaltenvektor (Width)');
+  CheckEquals(7, R[0, 0], 1E-9, 'Multiply(TArray<Double>): [0,0]');
+  CheckEquals(9, R[0, 1], 1E-9, 'Multiply(TArray<Double>): [0,1]');
+end;
+
+procedure TTestMatrix.Test_ImplicitToTArrayDouble;
+var
+  M: TMatrix;
+  A: TArray<Double>;
+begin
+  M := TMatrix.Create(1, 3, MakeArr([1, 2, 3]));
+
+  A := M; // class operator Implicit(const M: TMatrix): TArray<Double>
+  CheckEquals(3, Length(A), 'Implicit -> TArray<Double>: Laenge');
+  CheckEquals(1, A[0], 1E-9, 'Implicit -> TArray<Double>: [0]');
+  CheckEquals(2, A[1], 1E-9, 'Implicit -> TArray<Double>: [1]');
+  CheckEquals(3, A[2], 1E-9, 'Implicit -> TArray<Double>: [2]');
+end;
+
+// --------------------------------------------------------------------------
+// ergaenzte Tests fuer bisher nicht abgedeckte Methoden/Overloads
+// --------------------------------------------------------------------------
+
+procedure TTestMatrix.Test_SolveMM;
+var
+  A, B, X: TMatrix;
+  IsSingular: Boolean;
+begin
+  // 2x + y = 5; x + 3y = 10  ->  x=1, y=3 ; SolveMM liefert das Ergebnis als TMatrix
+  A       := TMatrix.Create(2, 2);
+  A[0, 0] := 2; A[1, 0] := 1;
+  A[0, 1] := 1; A[1, 1] := 3;
+  B       := TMatrix.CreateVector(MakeArr([5, 10]));
+
+  X := A.SolveMM(B, IsSingular);
+  CheckFalse(IsSingular, 'SolveMM: nicht singulaer');
+  CheckEquals(1, X.Width, 'SolveMM: Ergebnisbreite (Spaltenvektor)');
+  CheckEquals(2, X.Height, 'SolveMM: Ergebnishoehe');
+  CheckEquals(1, X[0, 0], 1E-6, 'SolveMM: x');
+  CheckEquals(3, X[0, 1], 1E-6, 'SolveMM: y');
+end;
+
+procedure TTestMatrix.Test_SolveWithMatrixRHS;
+var
+  A, B: TMatrix;
+  X: TMatrixArray;
+  IsSingular: Boolean;
+begin
+  // deckt die Overload Solve(M: TMatrix; ...) ab (rechte Seite als TMatrix)
+  A       := TMatrix.Create(2, 2);
+  A[0, 0] := 2; A[1, 0] := 1;
+  A[0, 1] := 1; A[1, 1] := 3;
+  B       := TMatrix.CreateVector(MakeArr([5, 10]));
+
+  X := A.Solve(B, IsSingular);
+  CheckFalse(IsSingular, 'Solve(TMatrix): nicht singulaer');
+  CheckEquals(2, Length(X), 'Solve(TMatrix): Ergebnislaenge');
+  CheckEquals(1, X[0], 1E-6, 'Solve(TMatrix): x');
+  CheckEquals(3, X[1], 1E-6, 'Solve(TMatrix): y');
+end;
+
+procedure TTestMatrix.Test_CreateXY_TArrayDouble;
+var
+  M: TMatrix;
+  T: TArray<Double>;
+begin
+  // Overload Create(X, Y: Integer; M: TArray<Double>)
+  T := MakeTArr([1, 2, 3, 4, 5, 6]);
+  M := TMatrix.Create(3, 2, T); // Width=3, Height=2, zeilenweise befuellt
+  CheckEquals(3, M.Width, 'Create(X,Y,TArray<Double>): Width');
+  CheckEquals(2, M.Height, 'Create(X,Y,TArray<Double>): Height');
+  CheckEquals(1, M[0, 0], 1E-9, 'Create(X,Y,TArray<Double>): [0,0]');
+  CheckEquals(3, M[2, 0], 1E-9, 'Create(X,Y,TArray<Double>): [2,0]');
+  CheckEquals(6, M[2, 1], 1E-9, 'Create(X,Y,TArray<Double>): [2,1]');
+end;
+
+procedure TTestMatrix.Test_CreateSquare_TArrayDouble;
+var
+  M: TMatrix;
+  T: TArray<Double>;
+begin
+  // Overload CreateSquare(M: TArray<Double>)
+  T := MakeTArr([1, 2, 3, 4]);
+  M := TMatrix.CreateSquare(T);
+  CheckEquals(2, M.Width, 'CreateSquare(TArray<Double>): Width');
+  CheckEquals(2, M.Height, 'CreateSquare(TArray<Double>): Height');
+  CheckEquals(1, M[0, 0], 1E-9, 'CreateSquare(TArray<Double>): [0,0]');
+  CheckEquals(4, M[1, 1], 1E-9, 'CreateSquare(TArray<Double>): [1,1]');
+end;
+
+procedure TTestMatrix.Test_CreateVectorVariants;
+var
+  V1, V2: TMatrix;
+begin
+  // beide CreateVector-Overloads liefern einen Spaltenvektor (Width=1)
+  V1 := TMatrix.CreateVector(MakeArr([1, 2, 3])); // TMatrixArray
+  CheckEquals(1, V1.Width, 'CreateVector(TMatrixArray): Width=1');
+  CheckEquals(3, V1.Height, 'CreateVector(TMatrixArray): Height=3');
+  CheckEquals(2, V1[0, 1], 1E-9, 'CreateVector(TMatrixArray): [0,1]');
+
+  V2 := TMatrix.CreateVector(MakeTArr([4, 5, 6])); // TArray<Double>
+  CheckEquals(1, V2.Width, 'CreateVector(TArray<Double>): Width=1');
+  CheckEquals(3, V2.Height, 'CreateVector(TArray<Double>): Height=3');
+  CheckEquals(6, V2[0, 2], 1E-9, 'CreateVector(TArray<Double>): [0,2]');
+end;
+
+procedure TTestMatrix.Test_SetRowArrayOverloads;
+var
+  M: TMatrix;
+begin
+  M := TMatrix.Create(3, 2, MakeArr([1, 2, 3, 4, 5, 6]));
+
+  M.SetRow(0, MakeArr([7, 8, 9])); // SetRow(Row; TMatrixArray)
+  CheckEquals(7, M[0, 0], 1E-9, 'SetRow(TMatrixArray): [0,0]');
+  CheckEquals(8, M[1, 0], 1E-9, 'SetRow(TMatrixArray): [1,0]');
+  CheckEquals(9, M[2, 0], 1E-9, 'SetRow(TMatrixArray): [2,0]');
+
+  M.SetRow(1, MakeTArr([10, 11, 12])); // SetRow(Row; TArray<Double>)
+  CheckEquals(10, M[0, 1], 1E-9, 'SetRow(TArray<Double>): [0,1]');
+  CheckEquals(11, M[1, 1], 1E-9, 'SetRow(TArray<Double>): [1,1]');
+  CheckEquals(12, M[2, 1], 1E-9, 'SetRow(TArray<Double>): [2,1]');
+end;
+
+procedure TTestMatrix.Test_SetCol_TArrayDouble;
+var
+  M: TMatrix;
+begin
+  M := TMatrix.Create(2, 3, MakeArr([1, 2, 3, 4, 5, 6]));
+
+  M.SetCol(1, MakeTArr([11, 12, 13])); // SetCol(Col; TArray<Double>)
+  CheckEquals(11, M[1, 0], 1E-9, 'SetCol(TArray<Double>): [1,0]');
+  CheckEquals(12, M[1, 1], 1E-9, 'SetCol(TArray<Double>): [1,1]');
+  CheckEquals(13, M[1, 2], 1E-9, 'SetCol(TArray<Double>): [1,2]');
+  CheckEquals(1, M[0, 0], 1E-9, 'SetCol(TArray<Double>): Spalte 0 unveraendert [0,0]');
+end;
+
+procedure TTestMatrix.Test_ScalarMultiplyLeft;
+var
+  M, R: TMatrix;
+begin
+  // class operator Multiply(const F: Double; const M: TMatrix) (Skalar links)
+  M := TMatrix.Create(2, 2, MakeArr([1, 2, 3, 4]));
+  R := 3.0 * M;
+  CheckEquals(3, R[0, 0], 1E-9, 'Skalar*Matrix: [0,0]');
+  CheckEquals(6, R[1, 0], 1E-9, 'Skalar*Matrix: [1,0]');
+  CheckEquals(12, R[1, 1], 1E-9, 'Skalar*Matrix: [1,1]');
+end;
+
+procedure TTestMatrix.Test_MultiplyWithTMatrixArray;
+var
+  M, R: TMatrix;
+  V: TMatrixArray;
+begin
+  // class operator Multiply(const M1: TMatrix; M2: TMatrixArray) -> Spaltenvektor
+  M := TMatrix.CreateEye(2);
+  V := MakeArr([7, 9]);
+
+  R := M * V;
+  CheckEquals(1, R.Width, 'Multiply(TMatrixArray): Width');
+  CheckEquals(2, R.Height, 'Multiply(TMatrixArray): Height');
+  CheckEquals(7, R[0, 0], 1E-9, 'Multiply(TMatrixArray): [0,0]');
+  CheckEquals(9, R[0, 1], 1E-9, 'Multiply(TMatrixArray): [0,1]');
+end;
+
+procedure TTestMatrix.Test_ImplicitToTMatrixArray;
+var
+  M: TMatrix;
+  A: TMatrixArray;
+begin
+  // class operator Implicit(const M: TMatrix): TMatrixArray (Zieltyp waehlt Overload)
+  M := TMatrix.Create(1, 3, MakeArr([1, 2, 3]));
+
+  A := M;
+  CheckEquals(3, Length(A), 'Implicit -> TMatrixArray: Laenge');
+  CheckEquals(1, A[0], 1E-9, 'Implicit -> TMatrixArray: [0]');
+  CheckEquals(2, A[1], 1E-9, 'Implicit -> TMatrixArray: [1]');
+  CheckEquals(3, A[2], 1E-9, 'Implicit -> TMatrixArray: [2]');
+end;
+
+procedure TTestMatrix.Test_SubMatrixClamped;
+var
+  M, S: TMatrix;
+begin
+  // W/H groesser als verfuegbar -> SubMatrix begrenzt auf den Rand
+  M := TMatrix.Create(3, 3, MakeArr([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+  S := M.SubMatrix(Point(1, 1), 10, 10);
+
+  CheckEquals(2, S.Width, 'SubMatrix clamp: Width auf 2 begrenzt');
+  CheckEquals(2, S.Height, 'SubMatrix clamp: Height auf 2 begrenzt');
+  CheckEquals(5, S[0, 0], 1E-9, 'SubMatrix clamp: [0,0]');
+  CheckEquals(9, S[1, 1], 1E-9, 'SubMatrix clamp: [1,1]');
 end;
 
 initialization

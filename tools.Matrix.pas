@@ -7,6 +7,7 @@ uses
 
 type
   TMatrixArray = TDoubleDynArray;
+  TMatrixTArray = TArray<Double>;
 
 type
   EBaseMatrixException = class(Exception);
@@ -28,10 +29,13 @@ type
     class function Create: TMatrix; overload; static;
     constructor Create(C: Integer); overload;
     constructor CreateSquare(M: TMatrixArray); overload;
+    constructor CreateSquare(M: TMatrixTArray); overload;
     constructor CreateEye(C: Integer);
     constructor Create(X, Y: Integer); overload;
     constructor Create(X, Y: Integer; M: TMatrixArray); overload;
+    constructor Create(X, Y: Integer; M: TMatrixTArray); overload;
     constructor CreateVector(M: TMatrixArray); overload;
+    constructor CreateVector(M: TMatrixTArray); overload;
     constructor Create(M: IMatrix); overload;
     procedure Clear(const Value: Double = 0);
     procedure Assign(M: IMatrix);
@@ -40,6 +44,7 @@ type
     function SubMatrix(Pos: TPoint; W, H: Integer): TMatrix;
     function Solve(M: TMatrix; var IsSingular: Boolean): TMatrixArray; overload;
     function Solve(M: TMatrixArray; var IsSingular: Boolean): TMatrixArray; overload;
+    function Solve(M: TMatrixTArray; var IsSingular: Boolean): TMatrixTArray; overload;
     function SolveMM(M: TMatrix; var IsSingular: Boolean): TMatrix;
     function AddAtPos(M: TMatrix; Pos: TPoint): TMatrix;
     function SubAtPos(M: TMatrix; Pos: TPoint): TMatrix;
@@ -57,10 +62,12 @@ type
     procedure DeleteCol(Col: Integer);
     procedure DeleteRow(Row: Integer);
     procedure SetRow(Row: Integer; const Value: Double); overload;
-    procedure SetRowArray(Row: Integer; const Value: TMatrixArray);
     procedure SetRow(Row: Integer; const Value: TMatrixArray); overload;
-    procedure SetCol(Col: Integer; const Value: Double);
-    procedure SetColArray(Col: Integer; const Value: TMatrixArray);
+    procedure SetRow(Row: Integer; const Value: TMatrixTArray); overload;
+    procedure SetRowArray(Row: Integer; const Value: TMatrixArray);
+    procedure SetCol(Col: Integer; const Value: Double); overload;
+    procedure SetCol(Col: Integer; const Value: TMatrixArray); overload;
+    procedure SetCol(Col: Integer; const Value: TMatrixTArray); overload;
 
     function ToArray: TMatrixArray;
     function ToString(Kommata: Integer = 0): string;
@@ -77,6 +84,7 @@ type
     class operator Multiply(const M1, M2: TMatrix): TMatrix; inline;
     class operator Multiply(const M1: TMatrix; M2: IMatrix): TMatrix; inline;
     class operator Multiply(const M1: TMatrix; M2: TMatrixArray): TMatrix; inline;
+    class operator Multiply(const M1: TMatrix; M2: TMatrixTArray): TMatrix; inline;
     class operator Multiply(const M: TMatrix; const F: Double): TMatrix; inline;
     class operator Multiply(const F: Double; const M: TMatrix): TMatrix; inline;
     class operator Divide(const M: TMatrix; const F: Double): TMatrix; inline;
@@ -84,6 +92,7 @@ type
     class operator Implicit(const M: TMatrixArray): TMatrix; inline;
     class operator Implicit(const M: TMatrix): IMatrix; inline;
     class operator Implicit(const M: TMatrix): TMatrixArray; inline;
+    class operator Implicit(const M: TMatrix): TMatrixTArray;  inline;
   end;
 
 function MatrixToString(Matrix: IMatrix; Kommata: Integer = 0): string;
@@ -151,6 +160,11 @@ begin
   FMatrix := TDoubleMatrix.Create(M, X, Y);
 end;
 
+constructor TMatrix.Create(X, Y: Integer; M: TMatrixTArray);
+begin
+  FMatrix := TDoubleMatrix.Create(TDoubleDynArray(M), X, Y);
+end;
+
 constructor TMatrix.CreateVector(M: TMatrixArray);
 begin
   FMatrix := TDoubleMatrix.Create(M, 1, Length(M));
@@ -164,6 +178,11 @@ end;
 constructor TMatrix.CreateEye(C: Integer);
 begin
   FMatrix := TDoubleMatrix.CreateEye(C);
+end;
+
+constructor TMatrix.CreateSquare(M: TMatrixTArray);
+begin
+  FMatrix := TMatrix.CreateSquare(TDoubleDynArray(M));
 end;
 
 constructor TMatrix.CreateSquare(M: TMatrixArray);
@@ -181,15 +200,18 @@ begin
     raise Exception.Create('Fehler: not a SquareMatrix');
 end;
 
+constructor TMatrix.CreateVector(M: TMatrixTArray);
+begin
+  CreateVector(TMatrixArray(M));
+end;
+
 function TMatrix.AddAtPos(M: TMatrix; Pos: TPoint): TMatrix;
 var
   c, r: Integer;
   c1, r1: Integer;
   FW, FH: Integer;
 begin
-  Result := TMatrix.Create(FMatrix.Clone); // Clone, sonst teilt sich Result die
-  // zugrunde liegende IMatrix-Instanz mit
-  // Self und veraendert die Originalmatrix mit
+  Result := TMatrix.Create(FMatrix.Clone);
   FW := M.Width;
   FH := M.Height;
 
@@ -212,9 +234,7 @@ var
   c1, r1: Integer;
   FW, FH: Integer;
 begin
-  Result := TMatrix.Create(FMatrix.Clone); // Clone, sonst teilt sich Result die
-  // zugrunde liegende IMatrix-Instanz mit
-  // Self und veraendert die Originalmatrix mit
+  Result := TMatrix.Create(FMatrix.Clone);
   FW := M.Width;
   FH := M.Height;
 
@@ -466,6 +486,11 @@ begin
     Result[c] := FMatrix[c, Indx];
 end;
 
+procedure TMatrix.SetRow(Row: Integer; const Value: TMatrixTArray);
+begin
+  SetRow(Row, TDoubleDynArray(Value));
+end;
+
 procedure TMatrix.SetRowArray(Row: Integer; const Value: TMatrixArray);
 var
   c: Integer;
@@ -522,6 +547,14 @@ begin
   Result := M1 * M;
 end;
 
+class operator TMatrix.Multiply(const M1: TMatrix; M2: TMatrixTArray): TMatrix;
+var
+  M: TMatrix;
+begin
+  M      := TMatrix.CreateVector(TMatrixArray(M2));
+  Result := M1 * M;
+end;
+
 class operator TMatrix.Multiply(const M1: TMatrix; M2: IMatrix): TMatrix;
 begin
   Result.FMatrix := M1.FMatrix.Mult(M2);
@@ -538,10 +571,8 @@ procedure TMatrix.SetWidth(const Value: Integer);
 begin
   if FMatrix.Width <> Value then
   begin
-    FMatrix.Width := Value; // setzt nur die Breite, Hoehe bleibt unangetastet
-    Clear; // Inhalt der neu allokierten Matrix ist nicht garantiert
-    // definiert (FreeMem+Neuallokation in ReserveMem), daher
-    // sicherheitshalber explizit nullen
+    FMatrix.Width := Value;
+    Clear;
   end;
 end;
 
@@ -549,9 +580,7 @@ function TMatrix.ToSymMatrix: TMatrix;
 var
   c, r: Integer;
 begin
-  Result := TMatrix.Create(Self.FMatrix.Clone); // Clone, sonst teilt sich Result die
-  // zugrunde liegende IMatrix-Instanz mit
-  // Self und veraendert die Originalmatrix mit
+  Result := TMatrix.Create(Self.FMatrix.Clone);
   for c   := 0 to FMatrix.Width - 1 do
     for r := 0 to FMatrix.Height - 1 do
       if c > r then
@@ -602,6 +631,11 @@ begin
   Result := Solve(V, IsSingular);
 end;
 
+function TMatrix.Solve(M: TMatrixTArray; var IsSingular: Boolean): TMatrixTArray;
+begin
+  Result := TArray<Double>(Solve(TMatrixArray(M), IsSingular));
+end;
+
 function TMatrix.SolveMM(M: TMatrix; var IsSingular: Boolean): TMatrix;
 begin
   IsSingular := False;
@@ -611,9 +645,7 @@ begin
     on E: ELinEQSingularException do
       IsSingular := True;
     on Exception do
-      raise; // Originalexception (Klasse + Stacktrace) unveraendert weiterreichen;
-    // IsSingular bleibt bewusst False, da diese Exception nichts ueber
-    // Singularitaet der Matrix aussagt
+      raise;
   end;
 end;
 
@@ -643,12 +675,17 @@ begin
     FMatrix[Col, i] := Value;
 end;
 
-procedure TMatrix.SetColArray(Col: Integer; const Value: TMatrixArray);
+procedure TMatrix.SetCol(Col: Integer; const Value: TMatrixArray);
 var
   r: Integer;
 begin
   for r             := 0 to FMatrix.Height - 1 do
     FMatrix[Col, r] := Value[r];
+end;
+
+procedure TMatrix.SetCol(Col: Integer; const Value: TMatrixTArray);
+begin
+  SetCol(Col, TMatrixArray(Value));
 end;
 
 function TMatrix.ToArray: TMatrixArray;
@@ -700,6 +737,11 @@ end;
 class operator TMatrix.Implicit(const M: TMatrix): TMatrixArray;
 begin
   Result := M.ToArray;
+end;
+
+class operator TMatrix.Implicit(const M: TMatrix): TMatrixTArray;
+begin
+  Result := TMatrixTArray(M.ToArray);
 end;
 
 end.
